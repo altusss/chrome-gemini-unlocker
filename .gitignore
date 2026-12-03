@@ -1,0 +1,26 @@
+# Compiled binaries & build artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+SHA256SUMS.txt
+
+# Backups & temporary files
+*.bak
+*.gemini.bak
+*.tmp
+*.log
+
+# IDE & editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

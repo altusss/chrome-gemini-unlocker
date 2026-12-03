@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Vet and test
+        shell: pwsh
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Build Windows amd64 binary
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go build -ldflags="-s -w" -o chrome-gemini-unlocker.exe .
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -Path "chrome-gemini-unlocker.exe").Hash.ToLower()
+          "$hash  chrome-gemini-unlocker.exe" | Out-File -FilePath "SHA256SUMS.txt" -Encoding ascii -NoNewline
+          "`n" | Out-File -FilePath "SHA256SUMS.txt" -Encoding ascii -Append -NoNewline
+          Get-Content SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-gemini-unlocker-windows-amd64
+          path: |
+            chrome-gemini-unlocker.exe
+            SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $notes = @'
+          ## Chrome Gemini Unlocker __TAG__
+
+          Автономный бинарник для Windows (amd64), собранный в GitHub Actions.
+
+          ### Что включено
+          - Патч `Local State`: `variations_country`, `variations_permanent_consistency_country`, `intl.app_locale` и рекурсивный патч `is_glic_eligible: true` для всех профилей Chrome.
+          - Защита `Local State` атрибутом `FILE_ATTRIBUTE_READONLY` (с автоматическим снятием при повторном патче/откате и отдельным режимом `--unlock-file`).
+          - Запуск Chrome с обходными флагами (`--variations-override-country=us`, `--disable-features=GlicCountryFiltering,GlicLocaleFiltering`, `--disable-quic`), агрессивный режим `--nuclear` (`--glic-automation`) и ярлык `Chrome (Gemini).lnk` на Рабочем столе.
+          - Неблокирующие проверки IP и системного региона Windows.
+          - Полный чистый откат всех изменений (`--rollback`).
+
+          ### Проверка контрольной суммы (PowerShell)
+          ```powershell
+          Get-FileHash -Algorithm SHA256 .\chrome-gemini-unlocker.exe
+          ```
+          '@.Replace('__TAG__', $env:TAG_NAME)
+
+          $notes | Out-File -FilePath "RELEASE_NOTES.md" -Encoding utf8
+          gh release create $env:TAG_NAME `
+            chrome-gemini-unlocker.exe `
+            SHA256SUMS.txt `
+            --title "Chrome Gemini Unlocker $env:TAG_NAME" `
+            --notes-file "RELEASE_NOTES.md"
